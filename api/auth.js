@@ -9,7 +9,6 @@ const {
   readJsonBody,
   configurationReady,
   constantTimeTextEqual,
-  verifyTotp,
   secureRequest,
   assertSameOrigin,
   createSessionToken,
@@ -63,7 +62,7 @@ async function clearAttempts(db, key) {
 module.exports = async function handler(req, res) {
   try {
     if (req.method === "GET") {
-      if (!configurationReady()) throw new HttpError(503, "Uzupełnij dane logowania, sekret sesji i kod MFA w ustawieniach wdrożenia.");
+      if (!configurationReady()) throw new HttpError(503, "Uzupełnij login, hasło i sekret sesji w ustawieniach wdrożenia.");
       await getDatabase();
       const session = getSession(req);
       sendJson(res, 200, { configured: true, authenticated: Boolean(session), username: session ? session.username : "" });
@@ -73,19 +72,18 @@ module.exports = async function handler(req, res) {
     if (req.method === "POST") {
       assertSameOrigin(req);
       if (!secureRequest(req)) throw new HttpError(503, "Logowanie wymaga bezpiecznego połączenia HTTPS.");
-      if (!configurationReady()) throw new HttpError(503, "Uzupełnij dane logowania, sekret sesji i kod MFA w ustawieniach wdrożenia.");
+      if (!configurationReady()) throw new HttpError(503, "Uzupełnij login, hasło i sekret sesji w ustawieniach wdrożenia.");
       const body = await readJsonBody(req, 4096);
       const db = await getDatabase();
       const key = clientKey(req);
       if (await isRateLimited(db, key)) throw new HttpError(429, "Za dużo prób logowania. Odczekaj 15 minut.");
       const username = typeof body?.username === "string" ? body.username : "";
       const password = typeof body?.password === "string" ? body.password : "";
-      const otp = typeof body?.otp === "string" ? body.otp : "";
       const valid = constantTimeTextEqual(username, process.env.ADMIN_USERNAME || "") &&
-        constantTimeTextEqual(password, process.env.ADMIN_PASSWORD || "") && verifyTotp(otp);
+        constantTimeTextEqual(password, process.env.ADMIN_PASSWORD || "");
       if (!valid) {
         await recordFailedAttempt(db, key);
-        throw new HttpError(401, "Nieprawidłowy login, hasło lub kod MFA.");
+        throw new HttpError(401, "Nieprawidłowy login lub hasło.");
       }
       await clearAttempts(db, key);
       res.setHeader("Set-Cookie", sessionCookie(createSessionToken(process.env.ADMIN_USERNAME), Math.floor(SESSION_LIFETIME_MS / 1000)));

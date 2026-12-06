@@ -190,7 +190,7 @@
       }
       if (!response.ok) throw new Error(result.error || "Nie udało się połączyć z aplikacją.");
       if (result.authenticated) await loadCloudWorkspace();
-      else setAuthMessage("Wpisz login, hasło i aktualny kod MFA.", false);
+      else setAuthMessage("Wpisz login i hasło.", false);
     } catch (error) {
       setAuthUnavailable("Nie można połączyć się z API. Uruchom aplikację przez Vercel albo `vercel dev` i skonfiguruj bazę SQLite.");
     }
@@ -206,8 +206,7 @@
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           username: document.getElementById("authUsername").value.trim(),
-          password: document.getElementById("authPassword").value,
-          otp: document.getElementById("authOtp").value.trim()
+          password: document.getElementById("authPassword").value
         })
       });
       const result = await response.json().catch(function () { return {}; });
@@ -229,8 +228,8 @@
       data = freshData();
       appShell.hidden = true;
       authGate.hidden = false;
+      document.getElementById("authUsername").value = "";
       document.getElementById("authPassword").value = "";
-      document.getElementById("authOtp").value = "";
       setAuthMessage("Wylogowano.", false);
     }
   }
