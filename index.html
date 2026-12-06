@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f5f6">
+    <meta name="description" content="PROJECT 30 | TRADER OS — pulpit do planowania, egzekucji i analizy tradingu.">
+    <title>PROJECT 30 | TRADER OS</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="auth-gate" id="authGate">
+      <section class="auth-panel" aria-labelledby="authTitle">
+        <div class="auth-brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>PROJECT <b>30</b></strong><small>TRADER OS</small></span></div>
+        <div class="eyebrow"><span class="live-dot"></span> PRYWATNA PRZESTRZEŃ TRADERA</div>
+        <h1 id="authTitle">Zaloguj się do Trader OS</h1>
+        <p class="auth-intro">Zaloguj się do prywatnego dziennika. Dane są zapisywane w osobnej bazie SQLite aplikacji.</p>
+        <div class="auth-setup-notice" id="authSetupNotice" hidden></div>
+        <form id="authForm" autocomplete="on">
+          <label>Login<input id="authUsername" name="username" type="text" autocomplete="username" required minlength="3" maxlength="80"></label>
+          <label>Hasło<input id="authPassword" name="password" type="password" autocomplete="current-password" required minlength="10" maxlength="200"></label>
+          <label>Kod z aplikacji uwierzytelniającej<input id="authOtp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+          <div class="auth-actions">
+            <button type="submit" class="button button-primary">Zaloguj się</button>
+          </div>
+          <p class="auth-message" id="authMessage" aria-live="polite"></p>
+        </form>
+        <p class="auth-privacy">Dostęp do bazy ma tylko właściciel aplikacji.</p>
+      </section>
+    </main>
+    <div class="app-shell" id="appShell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="brand-copy">
+            <strong>PROJECT <span>30</span></strong>
+            <small>TRADER OS</small>
+          </div>
+          <button class="icon-button sidebar-close" id="sidebarClose" aria-label="Zamknij menu"></button>
+        </div>
+        <div class="workspace-switcher">
+          <div class="workspace-avatar"><span class="workspace-glyph">◉</span></div>
+          <div class="workspace-text"><span>Workspace</span><strong>Moje konto</strong></div>
+          <span class="chevron" aria-hidden="true"></span>
+        </div>
+        <div class="nav-caption">WORKSPACE</div>
+        <nav class="primary-nav" id="primaryNav" aria-label="Główna nawigacja"></nav>
+        <div class="sidebar-bottom">
+          <div class="plan-card">
+            <div class="plan-top"><span class="plan-indicator"></span><span>NOTATKI TRADINGOWE</span></div>
+            <p>Małe, powtarzalne przewagi. Każdego dnia.</p>
+            <button type="button" class="text-button" data-nav="Trading Notes">Otwórz notatki <span>↗</span></button>
+          </div>
+          <button class="profile-button" id="profileButton">
+          <div class="profile-avatar"><span>◉</span></div>
+          <div class="profile-copy"><strong id="profileName">Moje konto</strong><span id="profileEmail">Trader OS</span></div>
+            <span class="profile-dots">···</span>
+          </button>
+        </div>
+      </aside>
+      <div class="sidebar-scrim" id="sidebarScrim"></div>
+      <main class="main-area">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="icon-button menu-button" id="menuButton" aria-label="Otwórz menu"></button>
+            <div class="breadcrumb"><span>Workspace</span><span class="crumb-slash">/</span><strong id="breadcrumbCurrent">Dashboard</strong></div>
+          </div>
+          <div class="topbar-actions">
+            <div class="period-control">
+              <span class="calendar-icon" aria-hidden="true"></span>
+              <label class="sr-only" for="periodSelect">Zakres dat</label>
+              <select id="periodSelect" aria-label="Zakres dat">
+                <option value="7">Ostatnie 7 dni</option>
+                <option value="30" selected>Ostatnie 30 dni</option>
+                <option value="90">Ostatnie 90 dni</option>
+                <option value="all">Cały okres</option>
+              </select>
+              <span class="select-chevron" aria-hidden="true"></span>
+            </div>
+            <button class="icon-button top-icon search-button" id="searchButton" aria-label="Szukaj"></button>
+            <button class="icon-button top-icon notification-button" id="notificationButton" aria-label="Powiadomienia"></button>
+            <div class="top-avatar" aria-label="Moje konto"><span>◉</span></div>
+          </div>
+        </header>
+        <div class="content" id="contentRoot">
+          <section class="page-heading">
+            <div>
+              <div class="eyebrow"><span class="live-dot"></span> PULPIT TRADERA <span class="eyebrow-divider">·</span> <span id="todayLabel"></span></div>
+              <h1 id="pageTitle">Twój trading, jeden pulpit <span class="wave">✦</span></h1>
+              <p id="pageSubtitle">Przegląd rzeczywistych wyników z Twoich zapisów.</p>
+            </div>
+            <div class="heading-actions">
+              <div class="firm-filter">
+                <span class="filter-icon" aria-hidden="true"></span>
+                <label class="sr-only" for="firmSelect">Filtruj według prop firmy</label>
+                <select id="firmSelect">
+                  <option value="all">Wszystkie prop firmy</option>
+                </select>
+                <span class="select-chevron" aria-hidden="true"></span>
+              </div>
+              <div class="heading-action-group">
+                <button class="button button-quiet" id="importButton" data-action="import"><span class="import-icon">↥</span> Importuj dane</button>
+                <button class="button button-primary" id="addTradeButton" data-action="add-trade"><span class="plus">+</span> Dodaj transakcję</button>
+              </div>
+            </div>
+          </section>
+          <section class="kpi-grid" id="kpiGrid" aria-label="Kluczowe wskaźniki"></section>
+          <section class="main-grid">
+            <article class="panel equity-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-title-row"><h2>Wynik portfela</h2><button class="info-button" aria-label="Informacje o wyniku portfela" title="Suma rzeczywistych wyników powiązanych kont. Każde konto jest liczone raz; aktualna liczba kont nie zmienia historii.">i</button></div>
+                  <p class="panel-subtitle">Skumulowany P&amp;L · wszystkie konta</p>
+                </div>
+                <div class="chart-controls" role="group" aria-label="Zakres wykresu">
+                  <button type="button" class="chart-range" data-range="7">7D</button>
+                  <button type="button" class="chart-range selected" data-range="30">30D</button>
+                  <button type="button" class="chart-range" data-range="90">90D</button>
+                  <button type="button" class="chart-range" data-range="all">ALL</button>
+                </div>
+              </div>
+              <div class="equity-summary">
+                <strong id="equityValue">$0</strong>
+                <span class="equity-delta" id="equityDelta"></span>
+                <span class="equity-caption">w wybranym okresie</span>
+              </div>
+              <div class="chart-wrap" id="equityChart" role="img" aria-label="Wykres skumulowanego wyniku portfela"></div>
+              <div class="chart-footer">
+                <div class="chart-legend"><span class="legend-line"></span> Skumulowany P&amp;L</div>
+                <span id="chartDateRange"></span>
+                <button class="subtle-link" id="exportButton" data-action="export">Eksportuj <span>↗</span></button>
+              </div>
+            </article>
+            <article class="panel daily-panel">
+              <div class="panel-heading">
+                <div><h2>Dzienny P&amp;L</h2><p class="panel-subtitle">Wynik netto · ostatnie 7 dni</p></div>
+                <button class="subtle-link" type="button" data-nav="Reports" aria-label="Otwórz raporty">Raporty ↗</button>
+              </div>
+              <div class="daily-total" id="dailyTotal"></div>
+              <div class="daily-chart" id="dailyChart" role="img" aria-label="Wykres dziennego P&L"></div>
+              <div class="daily-legend"><span><i class="legend-positive"></i> Zyskowny dzień</span><span><i class="legend-negative"></i> Strata</span></div>
+            </article>
+          </section>
+          <section class="secondary-grid">
+            <article class="panel firms-panel">
+              <div class="panel-heading">
+                <div><h2>Wyniki według prop firmy</h2><p class="panel-subtitle">Wynik portfela w wybranym okresie</p></div>
+                <button class="subtle-link" data-nav="Reports">Szczegóły <span>↗</span></button>
+              </div>
+              <div id="firmPerformance" class="firm-performance"></div>
+              <div class="firm-footer"><span class="mini-shield">✓</span> Wyniki agregowane z egzekucji, bez ponownego mnożenia.</div>
+            </article>
+            <article class="panel accounts-panel">
+              <div class="panel-heading">
+                <div><h2>Status kont</h2><p class="panel-subtitle"><span id="accountCount">0</span> rzeczywistych kont · bez limitu liczby kont</p></div>
+                <button class="subtle-link" data-nav="Account Manager">Zarządzaj <span>↗</span></button>
+              </div>
+              <div class="account-summary" id="accountSummary"></div>
+              <div class="account-meter" id="accountMeter" aria-label="Rozkład statusów kont"></div>
+              <div id="accountBreakdown" class="account-breakdown"></div>
+              <div class="account-note"><span class="note-icon">↗</span><span>Wypłata i zawieszenie konta będą kontrolowane w Account Managerze.</span></div>
+            </article>
+          </section>
+          <section class="panel activity-panel">
+            <div class="panel-heading activity-heading">
+              <div><h2>Ostatnia aktywność</h2><p class="panel-subtitle">Transakcje i wypłaty w jednym miejscu</p></div>
+              <div class="activity-tabs" role="tablist" aria-label="Rodzaj aktywności">
+                <button type="button" class="activity-tab selected" data-activity="trades" role="tab" aria-selected="true">Transakcje <span id="tradeTabCount"></span></button>
+                <button type="button" class="activity-tab" data-activity="payouts" role="tab" aria-selected="false">Wypłaty</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="activityTable"></div>
+              <div class="activity-footer"><span id="activityCaption">Lista aktywności</span><button class="subtle-link" id="viewAllButton" data-action="view-all">Zobacz całą aktywność <span>→</span></button></div>
+          </section>
+          <footer class="app-footer">
+            <span><span class="footer-mark">◉</span> PROJECT 30 <span class="footer-separator">·</span> Trader OS</span>
+            <span>Kwoty w USD <span class="footer-separator">·</span> Dane wyłącznie użytkownika</span>
+          </footer>
+        </div>
+      </main>
+      <input class="sr-only" type="file" id="importFile" accept=".json,.csv,application/json,text/csv">
+      <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+      <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          <button class="modal-close icon-button" id="modalClose" aria-label="Zamknij"></button>
+          <div class="modal-kicker"><span class="live-dot"></span> PROJECT 30 · TRADE JOURNAL</div>
+          <h2 id="modalTitle"></h2>
+          <p id="modalDescription"></p>
+          <form id="recordForm"></form>
+        </section>
+      </div>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "project30-trader-os",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "deploy": "npx vercel --prod"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0"
+  }
+}

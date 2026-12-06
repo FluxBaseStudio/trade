@@ -1,0 +1,10 @@
+.env*
+data/
+*.sqlite
+*.sqlite-*
+node_modules/
+.git/
+.vercel/
+README.md
+server.js
+database/
