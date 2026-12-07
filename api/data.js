@@ -3,9 +3,35 @@
 const { getDatabase } = require("../lib/database");
 const { HttpError, sendJson, readJsonBody, assertSameOrigin, getSession } = require("../lib/auth");
 
-const COLLECTIONS = ["tradeIdeas", "executions", "accounts", "payouts", "notes", "psychology"];
+const COLLECTIONS = ["tradeIdeas", "executions", "accounts", "payouts", "notes", "psychology", "expenses", "expenseCategories"];
 const COLLECTION_SET = new Set(COLLECTIONS);
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_EXPENSE_FILES = 5;
+const MAX_EXPENSE_FILE_BYTES = Math.floor(2.5 * 1024 * 1024);
+const EXPENSE_FILE_URL = /^data:(?:image\/(?:jpeg|png|webp|gif)|application\/(?:pdf|msword|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|spreadsheetml\.sheet))|text\/(?:plain|csv));base64,([A-Za-z0-9+/]*={0,2})$/;
+
+function validateExpense(record) {
+  if (!["trading", "personal"].includes(record.scope) || typeof record.title !== "string" || !record.title.trim() || !Number.isFinite(Number(record.amount)) || Number(record.amount) <= 0 || !validateId(record.categoryId) || !record.date || Number.isNaN(new Date(record.date).getTime())) {
+    throw new HttpError(400, "Wydatek ma nieprawidłową sekcję, nazwę, kategorię, kwotę lub datę.");
+  }
+  const attachments = Array.isArray(record.attachments) ? record.attachments : [];
+  if (attachments.length > MAX_EXPENSE_FILES) throw new HttpError(413, "Do jednego wydatku można dodać maksymalnie 5 plików.");
+  const bytes = attachments.reduce(function (sum, file) {
+    const dataUrl = typeof file?.dataUrl === "string" ? file.dataUrl : "";
+    const match = dataUrl.match(EXPENSE_FILE_URL);
+    if (!match || typeof file.name !== "string" || file.name.length > 255) throw new HttpError(400, "Załącznik do wydatku ma nieprawidłowy format.");
+    const base64 = match[1];
+    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+    return sum + Math.max(0, Math.floor(base64.length * 3 / 4) - padding);
+  }, 0);
+  if (bytes > MAX_EXPENSE_FILE_BYTES) throw new HttpError(413, "Łączny rozmiar załączników nie może przekraczać 2,5 MB.");
+}
+
+function validateExpenseCategory(record) {
+  if (!["trading", "personal"].includes(record.scope) || typeof record.name !== "string" || !record.name.trim() || record.name.length > 80) {
+    throw new HttpError(400, "Kategoria wydatków ma nieprawidłową sekcję lub nazwę.");
+  }
+}
 
 function requireLogin(req) {
   const session = getSession(req);
@@ -41,6 +67,8 @@ function buildStatements(body) {
     if (!item || !COLLECTION_SET.has(item.collection) || !item.record || typeof item.record !== "object" || Array.isArray(item.record) || !validateId(item.record.id)) {
       throw new HttpError(400, "Zapisywany rekord ma nieprawidłowy format.");
     }
+    if (item.collection === "expenses") validateExpense(item.record);
+    if (item.collection === "expenseCategories") validateExpenseCategory(item.record);
     const payload = JSON.stringify(item.record);
     if (Buffer.byteLength(payload, "utf8") > MAX_BODY_BYTES) throw new HttpError(413, "Zdjęcia lub opis jednego rekordu są za duże.");
     const position = Number.isInteger(item.position) && item.position >= 0 ? item.position : 0;

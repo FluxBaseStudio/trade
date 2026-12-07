@@ -38,15 +38,18 @@ Nie umieszczaj `TURSO_AUTH_TOKEN`, hasła administratora ani `SESSION_SECRET` w 
 
 ## Dane i funkcje
 
-- Dane, zdjęcia dziennika, egzekucje, konta, payouty, notatki i ewaluacje są zapisane wyłącznie w bazie Trader OS.
+- Dane, zdjęcia dziennika, egzekucje, konta, payouty, wydatki tradingowe i osobiste, własne kategorie wydatków, załączone faktury, notatki i ewaluacje są zapisane wyłącznie w bazie Trader OS.
+- Każdy koszt prop firmy jest osobnym rekordem i w tabeli pozostaje osobnym wierszem. Kategorie są tworzone ręcznie i odrębnie dla wydatków tradingowych oraz osobistych.
 - P&L i statystyki są wyliczane z rekordów użytkownika. Jedna Trade Idea może mieć wiele egzekucji na różnych kontach; wynik portfela jest sumą egzekucji i nie jest mnożony ponownie.
 - Dodawanie, edycja, usuwanie, import JSON/CSV i eksport JSON pozostają dostępne.
-- Zdjęcia są zmniejszane do maksymalnie 1200 px i przechowywane z rekordem Trade Idea w SQLite. Duży zapis jest ograniczony do 4 MiB na żądanie.
+- Zdjęcia są zmniejszane do maksymalnie 1200 px i przechowywane z rekordem Trade Idea w SQLite. Do wydatku można dołączyć do 5 plików (PDF, obrazy, DOC/DOCX, XLS/XLSX, CSV lub TXT), łącznie do 2,5 MiB. Załączniki są zapisywane z rekordem w bazie.
+- Wydatki można ręcznie dodawać, edytować i usuwać, filtrować według kategorii oraz uwzględniać w kopii JSON; nie są automatycznie grupowane według prop firmy.
 - Tabela `login_attempts` przechowuje tylko skróty kluczy limitowania logowania, nie adresy IP.
 
 ## Import CSV
 
 - Konta: `firmName,label,status,payoutLimit,openedAt`
+- Wydatki: `scope,title,category,amount,date` i opcjonalnie `vendor,note`; `scope` ma wartość `trading` albo `personal`. Kategorie zostaną dodane do odpowiedniej sekcji. Załączniki do wydatków można przenosić przez kopię JSON.
 - Nowe egzekucje: `ideaName,symbol,date,pnlPerAccount,accountId` (opcjonalnie `ideaId`, `accountLabel`, `description`, `feelings`, `exitReason`, `riskReward`, `entryPrice`, `takeProfit`, `stopLoss`); konto musi istnieć w Account Managerze. Transakcje weekendowe są odrzucane.
 - Historyczne egzekucje: `ideaName,symbol,firmName,date,pnlPerAccount,accountCountAtExecution`
 - Payouty: `firmName,amount,date` i opcjonalnie `accountId` lub `accountLabel`.

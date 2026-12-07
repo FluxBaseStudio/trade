@@ -1,7 +1,7 @@
 "use strict";
 
 (function () {
-  const EMPTY_DATA = { tradeIdeas: [], executions: [], accounts: [], payouts: [], notes: [], psychology: [] };
+  const EMPTY_DATA = { tradeIdeas: [], executions: [], accounts: [], payouts: [], notes: [], psychology: [], expenses: [], expenseCategories: [] };
   const NAV_ITEMS = [
     ["Dashboard", "grid"],
     ["Account Manager", "accounts"],
@@ -10,6 +10,8 @@
     ["Trading Calendar", "calendar"],
     ["Psychology & Discipline", "mind"],
     ["Payout Manager", "payout"],
+    ["Trading Expenses", "payout"],
+    ["Personal Expenses", "notes"],
     ["Economic Calendar", "event"],
     ["Reports", "report"],
     ["Trading Notes", "notes"],
@@ -43,7 +45,7 @@
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 8.5h18C21 16 18 16 18 9ZM10 21h4"/></svg>'
   };
 
-  function freshData() { return { tradeIdeas: [], executions: [], accounts: [], payouts: [], notes: [], psychology: [] }; }
+  function freshData() { return { tradeIdeas: [], executions: [], accounts: [], payouts: [], notes: [], psychology: [], expenses: [], expenseCategories: [] }; }
   function normalizeWorkspaceData(value) {
     let source = value;
     if (typeof source === "string") {
@@ -56,10 +58,12 @@
       accounts: Array.isArray(source.accounts) ? source.accounts : [],
       payouts: Array.isArray(source.payouts) ? source.payouts : [],
       notes: Array.isArray(source.notes) ? source.notes : [],
-      psychology: Array.isArray(source.psychology) ? source.psychology : []
+      psychology: Array.isArray(source.psychology) ? source.psychology : [],
+      expenses: Array.isArray(source.expenses) ? source.expenses : [],
+      expenseCategories: Array.isArray(source.expenseCategories) ? source.expenseCategories : []
     };
   }
-  const COLLECTION_KEYS = ["tradeIdeas", "executions", "accounts", "payouts", "notes", "psychology"];
+  const COLLECTION_KEYS = ["tradeIdeas", "executions", "accounts", "payouts", "notes", "psychology", "expenses", "expenseCategories"];
   let cloudWorkspaceExists = false;
   let currentUser = null;
   let data = freshData();
@@ -68,8 +72,12 @@
   let currentRecord = null;
   let currentRecordType = null;
   let currentRecordParentId = null;
+  let currentRecordScope = null;
   let chartPoints = [];
   let pendingImages = [];
+  let pendingExpenseFiles = [];
+  let expenseFilesBusy = false;
+  const expenseFilterValues = { trading: "all", personal: "all" };
   let expandedTradeId = null;
   let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   let selectedCalendarDay = dateKey(new Date());
@@ -691,6 +699,8 @@
       "Ewaluacje": "Śledź etapy, cele i wynik kont ewaluacyjnych z Account Managera.",
       "Trade Journal": "Zapisuj Trade Ideas, przypisane konta, zdjęcia oraz powody wyjścia.",
       "Payout Manager": "Zapisuj payouty i śledź limity przypisane do kont.",
+      "Trading Expenses": "Zapisuj osobno koszty tradingu, opłaty prop firm i dołączone faktury.",
+      "Personal Expenses": "Prowadź prywatne wydatki z własnymi kategoriami i załącznikami.",
       "Trading Calendar": "Przeglądaj swoje transakcje w widoku miesiąca.",
       "Psychology & Discipline": "Prowadź prywatne notatki o procesie i dyscyplinie.",
       "Economic Calendar": "Rzeczywiste wydarzenia EUR i USD z filtrem wpływu.",
@@ -707,6 +717,11 @@
     if (page === "Ewaluacje") buttons += '<button class="button button-primary" data-action="add-evaluation-batch"><span class="plus">+</span> Dodaj konta ewaluacyjne</button>';
     if (page === "Trade Journal") buttons += '<button class="button button-primary" data-action="add-trade"><span class="plus">+</span> Dodaj transakcję</button>';
     if (page === "Payout Manager") buttons += '<button class="button button-primary" data-action="add-payout"><span class="plus">+</span> Dodaj payout</button>';
+    if (page === "Trading Expenses" || page === "Personal Expenses") {
+      const scope = page === "Trading Expenses" ? "trading" : "personal";
+      buttons += '<button class="button button-quiet" data-action="add-expense-category" data-scope="' + scope + '">+ Dodaj kategorię</button>';
+      buttons += '<button class="button button-primary" data-action="add-expense" data-scope="' + scope + '"><span class="plus">+</span> Dodaj wydatek</button>';
+    }
     if (page === "Psychology & Discipline") buttons += '<button class="button button-primary" data-action="add-psychology"><span class="plus">+</span> Dodaj wpis</button>';
     if (page === "Trading Notes") buttons += '<button class="button button-primary" data-action="add-note"><span class="plus">+</span> Dodaj notatkę</button>';
     if (page === "Settings") buttons += '<button class="button button-primary" data-action="export">Eksportuj dane</button>';
@@ -730,6 +745,8 @@
     else if (page === "Ewaluacje") html += renderEvaluationsModule();
     else if (page === "Trade Journal") html += renderExecutionsModule();
     else if (page === "Payout Manager") html += renderPayoutsModule();
+    else if (page === "Trading Expenses") html += renderExpensesModule("trading");
+    else if (page === "Personal Expenses") html += renderExpensesModule("personal");
     else if (page === "Search & Filters") html += renderSearchModule();
     else if (page === "Settings") html += renderSettingsModule();
     else if (page === "Reports") html += renderReportsModule(page);
@@ -830,9 +847,48 @@
     }
     return '<section class="module-stats">' + moduleStat("Zapisane payouty", data.payouts.length) + moduleStat("Łączna kwota", fmtMoney(payoutTotal)) + moduleStat("Konta z limitem", data.accounts.filter(function (item) { return Number(item.payoutLimit) > 0; }).length) + "</section>" + modulePanel("Historia payoutów", data.payouts.length + " zapisów", body) + '<div class="import-guide"><strong>Limity payoutów</strong> są ustawiane ręcznie na koncie w Account Managerze. Postęp jest liczony wyłącznie z payoutów powiązanych z tym kontem.</div>';
   }
+  function expenseScopePage(scope) { return scope === "trading" ? "Trading Expenses" : "Personal Expenses"; }
+  function expenseCategoryName(expense) {
+    const category = data.expenseCategories.find(function (item) { return item.id === expense.categoryId; });
+    return category ? category.name : (expense.categoryNameAtExpense || "—");
+  }
+  function expenseAttachmentUrl(file) {
+    const value = file && typeof file.dataUrl === "string" ? file.dataUrl : "";
+    return /^data:(?:image\/(?:jpeg|png|webp|gif)|application\/(?:pdf|msword|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|spreadsheetml\.sheet))|text\/(?:plain|csv));base64,[A-Za-z0-9+/=]+$/.test(value) ? value : "";
+  }
+  function renderExpenseFiles(files) {
+    const rows = (Array.isArray(files) ? files : []).map(function (file) {
+      const url = expenseAttachmentUrl(file);
+      if (!url) return "";
+      return '<a class="expense-file-link" href="' + escapeHtml(url) + '" download="' + escapeHtml(file.name || "zalacznik") + '" target="_blank" rel="noopener" title="Otwórz lub pobierz załącznik"><span class="expense-file-icon">' + escapeHtml(String(file.name || "FILE").split(".").pop().slice(0, 4).toUpperCase()) + '</span><span>' + escapeHtml(file.name || "Załącznik") + '</span></a>';
+    }).filter(Boolean);
+    return rows.length ? '<div class="expense-file-list">' + rows.join("") + '</div>' : '<span class="muted-cell">—</span>';
+  }
+  function renderExpensesModule(scope) {
+    const page = expenseScopePage(scope);
+    const allExpenses = data.expenses.filter(function (item) { return item.scope === scope; });
+    const categories = data.expenseCategories.filter(function (item) { return item.scope === scope; }).slice().sort(function (a, b) { return a.name.localeCompare(b.name, "pl"); });
+    const filterValue = expenseFilterValues[scope] || "all";
+    const expenses = allExpenses.filter(function (item) { return filterValue === "all" || item.categoryId === filterValue; }).sort(function (a, b) { return new Date(b.date || 0) - new Date(a.date || 0); });
+    const total = allExpenses.reduce(function (sum, item) { return sum + (Number(item.amount) || 0); }, 0);
+    const categoryCards = categories.length ? '<div class="expense-category-list">' + categories.map(function (category) {
+      const count = allExpenses.filter(function (item) { return item.categoryId === category.id; }).length;
+      return '<div class="expense-category-card"><span class="expense-category-dot" aria-hidden="true"></span><strong>' + escapeHtml(category.name) + '</strong><small>' + count + (count === 1 ? ' wydatek' : ' wydatków') + '</small><button class="small-action danger" data-action="delete-expense-category" data-id="' + escapeHtml(category.id) + '"' + (count ? ' disabled title="Najpierw przenieś lub usuń powiązane wydatki."' : '') + '>Usuń</button></div>';
+    }).join("") + '</div>' : emptyModule("Nie dodano jeszcze kategorii", "add-expense-category", "Dodaj kategorię");
+    let tableBody;
+    if (!allExpenses.length) tableBody = emptyModule(scope === "trading" ? "Nie dodano jeszcze kosztów tradingowych" : "Nie dodano jeszcze wydatków osobistych", "add-expense", "Dodaj wydatek");
+    else if (!expenses.length) tableBody = emptyModule("Brak wydatków w tej kategorii", "", "");
+    else tableBody = '<div class="module-table-wrap"><table class="data-table expense-table"><thead><tr><th>DATA</th><th>WYDATEK</th><th>KATEGORIA</th>' + (scope === "trading" ? '<th>PROP FIRMA / DOSTAWCA</th>' : '<th>DOSTAWCA</th>') + '<th>KWOTA · USD</th><th>PLIKI</th><th></th></tr></thead><tbody>' + expenses.map(function (item) {
+      return '<tr><td>' + escapeHtml(fmtDate(item.date, false)) + '</td><td><strong>' + escapeHtml(item.title) + '</strong>' + (item.note ? '<small class="expense-row-note">' + escapeHtml(item.note) + '</small>' : '') + '</td><td><span class="expense-category-tag">' + escapeHtml(expenseCategoryName(item)) + '</span></td><td>' + escapeHtml(item.vendor || item.propFirm || "—") + '</td><td>' + escapeHtml(fmtMoney(item.amount)) + '</td><td>' + renderExpenseFiles(item.attachments) + '</td><td><span class="row-actions"><button class="small-action" data-action="edit-expense" data-id="' + escapeHtml(item.id) + '">Edytuj</button><button class="small-action danger" data-action="delete-expense" data-id="' + escapeHtml(item.id) + '">Usuń</button></span></td></tr>';
+    }).join("") + '</tbody></table></div>';
+    const categoryOptions = categories.map(function (item) { return '<option value="' + escapeHtml(item.id) + '"' + (item.id === filterValue ? ' selected' : '') + '>' + escapeHtml(item.name) + '</option>'; }).join("");
+    const filter = '<label class="expense-filter-label">Kategoria<select id="expenseCategoryFilter" aria-label="Filtruj wydatki według kategorii"><option value="all"' + (filterValue === "all" ? ' selected' : '') + '>Wszystkie</option>' + categoryOptions + '</select></label>';
+    const categoryHint = scope === "trading" ? '<div class="expense-note"><span>Każdy koszt prop firmy pozostaje osobnym wpisem. Nie łączymy ani nie grupujemy wydatków według firmy.</span></div>' : '';
+    return '<section class="module-stats">' + moduleStat("Zapisane wydatki", allExpenses.length) + moduleStat("Łączna kwota", fmtMoney(total)) + moduleStat("Kategorie", categories.length) + '</section>' + categoryHint + modulePanel("Kategorie", categories.length + " kategorii", categoryCards) + modulePanel("Wszystkie wydatki", expenses.length + " osobnych zapisów", '<div class="expense-table-toolbar">' + filter + '</div>' + tableBody);
+  }
   function renderSearchModule() {
-    const items = data.tradeIdeas.length + data.accounts.length + data.payouts.length + data.notes.length + data.psychology.length;
-    return '<section class="panel"><div class="module-panel-title"><h2>Wyszukiwanie w Twoich danych</h2><span>' + items + " zapisów</span></div><div style=\"display:flex;gap:8px;padding:13px 0\"><label class=\"sr-only\" for=\"moduleSearch\">Szukaj w swoich danych</label><input id=\"moduleSearch\" type=\"search\" aria-label=\"Szukaj w swoich danych\" style=\"min-width:0;flex:1;height:34px;padding:0 10px;border:1px solid #e1e6e6;border-radius:6px;background:#fbfcfc;color:#334148;font:inherit;font-size:10px\"><select id=\"recordTypeFilter\" aria-label=\"Typ zapisu\" style=\"height:34px;padding:0 9px;border:1px solid #e1e6e6;border-radius:6px;background:#fff;color:#5c686e;font:inherit;font-size:9px\"><option value=\"all\">Wszystkie typy</option><option value=\"trade\">Trade Ideas</option><option value=\"account\">Konta</option><option value=\"payout\">Payouty</option><option value=\"note\">Notatki</option><option value=\"psychology\">Psychology</option></select></div><div id=\"searchResults\"></div></section>";
+    const items = data.tradeIdeas.length + data.accounts.length + data.payouts.length + data.notes.length + data.psychology.length + data.expenses.length;
+    return '<section class="panel"><div class="module-panel-title"><h2>Wyszukiwanie w Twoich danych</h2><span>' + items + " zapisów</span></div><div style=\"display:flex;gap:8px;padding:13px 0\"><label class=\"sr-only\" for=\"moduleSearch\">Szukaj w swoich danych</label><input id=\"moduleSearch\" type=\"search\" aria-label=\"Szukaj w swoich danych\" style=\"min-width:0;flex:1;height:34px;padding:0 10px;border:1px solid #e1e6e6;border-radius:6px;background:#fbfcfc;color:#334148;font:inherit;font-size:10px\"><select id=\"recordTypeFilter\" aria-label=\"Typ zapisu\" style=\"height:34px;padding:0 9px;border:1px solid #e1e6e6;border-radius:6px;background:#fff;color:#5c686e;font:inherit;font-size:9px\"><option value=\"all\">Wszystkie typy</option><option value=\"trade\">Trade Ideas</option><option value=\"account\">Konta</option><option value=\"payout\">Payouty</option><option value=\"expense\">Wydatki</option><option value=\"note\">Notatki</option><option value=\"psychology\">Psychology</option></select></div><div id=\"searchResults\"></div></section>";
   }
   function renderSearchResults(query, type) {
     const results = [];
@@ -848,6 +904,13 @@
     });
     if (type === "all" || type === "payout") data.payouts.forEach(function (item) {
       results.push({ type: "Payout", kind: "payout", id: item.id, date: item.date, firm: item.firmName, desc: fmtMoney(item.amount), hay: item.firmName + " " + fmtMoney(item.amount) });
+    });
+    if (type === "all" || type === "expense") data.expenses.forEach(function (item) {
+      const scopeName = item.scope === "trading" ? "Koszt tradingowy" : "Wydatek osobisty";
+      const categoryName = expenseCategoryName(item);
+      const vendor = item.vendor || item.propFirm || "";
+      const attachmentNames = (item.attachments || []).map(function (file) { return file.name || ""; }).join(" ");
+      results.push({ type: scopeName, kind: "expense", id: item.id, date: item.date, firm: vendor, desc: item.title + " · " + categoryName + " · " + fmtMoney(item.amount), hay: item.title + " " + categoryName + " " + vendor + " " + fmtMoney(item.amount) + " " + (item.note || "") + " " + attachmentNames });
     });
     if (type === "all" || type === "note") data.notes.forEach(function (item) { results.push({ type: "Notatka", kind: "note", id: item.id, date: item.date, firm: "", desc: item.title || item.body, hay: (item.title || "") + " " + (item.body || "") }); });
     if (type === "all" || type === "psychology") data.psychology.forEach(function (item) { results.push({ type: "Psychology", kind: "psychology", id: item.id, date: item.date, firm: "", desc: item.title || item.body, hay: (item.title || "") + " " + (item.body || "") + " " + (item.mood || "") }); });
@@ -867,12 +930,13 @@
     if (type === "account") return "Nie dodano jeszcze żadnych kont";
     if (type === "execution" || type === "trade") return "Nie dodano jeszcze żadnych transakcji";
     if (type === "payout") return "Nie dodano jeszcze żadnych payoutów";
+    if (type === "expense") return "Nie dodano jeszcze żadnych wydatków";
     return "Nie znaleziono zapisów";
   }
   function renderSettingsModule() {
-    const total = data.accounts.length + data.tradeIdeas.length + data.executions.length + data.payouts.length + data.notes.length + data.psychology.length;
+    const total = data.accounts.length + data.tradeIdeas.length + data.executions.length + data.payouts.length + data.notes.length + data.psychology.length + data.expenses.length + data.expenseCategories.length;
     const databaseStatus = cloudWorkspaceExists ? "SQLite · zapisane rekordy są w Twojej bazie." : "SQLite · baza jest pusta i zapisze pierwszy rekord po dodaniu danych.";
-    const body = `<div class="settings-grid"><div class="form-help"><strong>Baza danych SQLite</strong><br>${escapeHtml(databaseStatus)} Trader OS zapisuje dane wyłącznie we własnej bazie. Zdjęcia z dziennika są zapisane razem z rekordami transakcji.</div><div class="form-help"><strong>Twoje dane</strong><br>${escapeHtml(String(data.tradeIdeas.length))} Trade Ideas · ${escapeHtml(String(data.executions.length))} egzekucji · ${escapeHtml(String(data.accounts.length))} kont · ${escapeHtml(String(data.payouts.length))} payoutów · ${escapeHtml(String(data.notes.length + data.psychology.length))} notatek.</div><div class="settings-actions"><button class="button button-quiet" data-action="import">Importuj JSON lub CSV</button><button class="button button-primary" data-action="export">Eksportuj kopię JSON</button><button class="button button-quiet" data-action="clear-data">Usuń wszystkie swoje dane</button><button class="button button-quiet" data-action="logout">Wyloguj się</button></div></div>`;
+    const body = `<div class="settings-grid"><div class="form-help"><strong>Baza danych SQLite</strong><br>${escapeHtml(databaseStatus)} Trader OS zapisuje dane wyłącznie we własnej bazie. Zdjęcia z dziennika i pliki do wydatków są zapisane razem z rekordami.</div><div class="form-help"><strong>Twoje dane</strong><br>${escapeHtml(String(data.tradeIdeas.length))} Trade Ideas · ${escapeHtml(String(data.executions.length))} egzekucji · ${escapeHtml(String(data.accounts.length))} kont · ${escapeHtml(String(data.payouts.length))} payoutów · ${escapeHtml(String(data.expenses.length))} wydatków · ${escapeHtml(String(data.notes.length + data.psychology.length))} notatek.</div><div class="settings-actions"><button class="button button-quiet" data-action="import">Importuj JSON lub CSV</button><button class="button button-primary" data-action="export">Eksportuj kopię JSON</button><button class="button button-quiet" data-action="clear-data">Usuń wszystkie swoje dane</button><button class="button button-quiet" data-action="logout">Wyloguj się</button></div></div>`;
     return modulePanel("Dane i prywatność", total + " zapisów", body) + '<div class="import-guide"><strong>Import CSV:</strong> konta — <code>firmName,label,status,payoutLimit,openedAt</code>; legacy egzekucje — <code>ideaName,symbol,firmName,date,pnlPerAccount,accountCountAtExecution</code>; payouty — <code>firmName,amount,date,accountId</code>. Import JSON przyjmuje kopię utworzoną przez Eksportuj. Legacy import zachowuje snapshot mnożnika historycznych kont.</div>';
   }
   function renderReportsModule(page) {
@@ -1061,9 +1125,11 @@
     currentRecord = id ? findRecord(type, id) : null;
     if (id && !currentRecord) return;
     currentRecordParentId = type === "execution" ? (currentRecord ? currentRecord.ideaId : parentId) : null;
+    currentRecordScope = type === "expense" ? (currentRecord ? currentRecord.scope : parentId) : type === "expenseCategory" ? (currentRecord ? currentRecord.scope : parentId) : null;
     const edit = Boolean(currentRecord);
     pendingImages = type === "trade" && currentRecord && Array.isArray(currentRecord.attachments) ? currentRecord.attachments.slice() : [];
-    const titles = { trade: edit ? "Edytuj Trade Idea" : "Dodaj transakcję", execution: edit ? "Edytuj egzekucję" : "Dodaj egzekucję", account: edit ? "Edytuj konto" : "Dodaj konto", payout: edit ? "Edytuj payout" : "Dodaj payout", evaluationBatch: "Dodaj konta ewaluacyjne", note: edit ? "Edytuj notatkę" : "Dodaj notatkę", psychology: edit ? "Edytuj wpis" : "Dodaj wpis psychologiczny" };
+    pendingExpenseFiles = type === "expense" && currentRecord && Array.isArray(currentRecord.attachments) ? currentRecord.attachments.slice() : [];
+    const titles = { trade: edit ? "Edytuj Trade Idea" : "Dodaj transakcję", execution: edit ? "Edytuj egzekucję" : "Dodaj egzekucję", account: edit ? "Edytuj konto" : "Dodaj konto", payout: edit ? "Edytuj payout" : "Dodaj payout", evaluationBatch: "Dodaj konta ewaluacyjne", note: edit ? "Edytuj notatkę" : "Dodaj notatkę", psychology: edit ? "Edytuj wpis" : "Dodaj wpis psychologiczny", expense: edit ? "Edytuj wydatek" : "Dodaj wydatek", expenseCategory: "Dodaj kategorię wydatków" };
     const descriptions = {
       trade: edit ? "Zmień dane Trade Idea bez naruszania zapisanych egzekucji." : "Dodaj Trade Idea i powiąż ją z kontami z Account Managera.",
       execution: "Zapisz wynik tej pozycji na jednym koncie z Account Managera.",
@@ -1071,13 +1137,16 @@
       payout: "Zapisz otrzymaną wypłatę. Możesz powiązać ją z kontem, aby śledzić jego limit.",
       evaluationBatch: "Wklej nazwy kont, które już masz. Każda linia utworzy osobne konto ewaluacyjne w Account Managerze.",
       note: "Zapisz własną notatkę tradingową.",
-      psychology: "Zapisz własny wpis o procesie, emocjach lub dyscyplinie."
+      psychology: "Zapisz własny wpis o procesie, emocjach lub dyscyplinie.",
+      expense: currentRecordScope === "trading" ? "Zapisz pojedynczy koszt tradingowy wraz z kategorią i dokumentami." : "Zapisz wydatek osobisty, przypisz kategorię i dołącz dokumenty.",
+      expenseCategory: currentRecordScope === "trading" ? "Dodaj własną kategorię kosztów tradingowych." : "Dodaj własną kategorię wydatków osobistych."
     };
     document.getElementById("modalTitle").textContent = titles[type];
     document.getElementById("modalDescription").textContent = descriptions[type];
     document.querySelector(".modal-kicker").innerHTML = '<span class="live-dot"></span> PROJECT 30 · ' + escapeHtml(currentPage.toUpperCase());
     recordForm.innerHTML = recordFormHtml(type, currentRecord);
     if (type === "trade") renderPendingImages();
+    if (type === "expense") renderPendingExpenseFiles();
     if (type === "account") toggleEvaluationFields();
     if (type === "evaluationBatch") updateEvaluationCount();
     modalBackdrop.classList.add("open");
@@ -1087,7 +1156,7 @@
     if (first) first.focus();
   }
   function findRecord(type, id) {
-    const key = type === "trade" ? "tradeIdeas" : type === "execution" ? "executions" : type === "account" ? "accounts" : type === "payout" ? "payouts" : type === "psychology" ? "psychology" : "notes";
+    const key = type === "trade" ? "tradeIdeas" : type === "execution" ? "executions" : type === "account" ? "accounts" : type === "payout" ? "payouts" : type === "psychology" ? "psychology" : type === "expense" ? "expenses" : type === "expenseCategory" ? "expenseCategories" : "notes";
     return data[key].find(function (item) { return item.id === id; }) || null;
   }
   function inputField(label, name, value, attrs) {
@@ -1095,6 +1164,21 @@
   }
   function recordFormHtml(type, record) {
     const item = record || {};
+    if (type === "expenseCategory") {
+      return inputField("Nazwa kategorii", "name", item.name || "", 'required maxlength="80" placeholder="Wpisz własną nazwę"') + '<div class="form-help">Kategoria będzie dostępna tylko w sekcji ' + escapeHtml(expenseScopePage(currentRecordScope)) + '.</div>' + formActions(editButtonText(record));
+    }
+    if (type === "expense") {
+      const categories = data.expenseCategories.filter(function (category) { return category.scope === currentRecordScope; }).slice().sort(function (a, b) { return a.name.localeCompare(b.name, "pl"); });
+      const options = categories.map(function (category) { return '<option value="' + escapeHtml(category.id) + '"' + (item.categoryId === category.id ? ' selected' : '') + '>' + escapeHtml(category.name) + '</option>'; }).join("");
+      const vendorLabel = currentRecordScope === "trading" ? "Prop firma / dostawca (opcjonalnie)" : "Dostawca (opcjonalnie)";
+      return inputField("Nazwa wydatku", "title", item.title || "", 'required maxlength="140" placeholder="Np. opłata za aktywację konta"') +
+        '<div class="form-row">' + inputField("Kwota · USD", "amount", item.amount == null ? "" : item.amount, 'type="number" min="0.01" step="0.01" required') + inputField("Data", "date", item.date ? localDateTimeValue(new Date(item.date)) : localDateTimeValue(new Date()), 'type="datetime-local" required') + '</div>' +
+        '<div class="form-row"><label>Kategoria<select name="categoryId" required><option value="">Wybierz kategorię</option>' + options + '</select></label>' + inputField(vendorLabel, "vendor", item.vendor || item.propFirm || "", 'maxlength="120"') + '</div>' +
+        (!categories.length ? '<div class="form-help">Najpierw dodaj kategorię w tej sekcji, aby przypisać ją do wydatku.</div>' : '') +
+        '<label>Opis (opcjonalnie)<textarea name="note" rows="2" maxlength="600">' + escapeHtml(item.note || "") + '</textarea></label>' +
+        '<label>Faktury i inne pliki<input type="file" id="expenseFiles" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.xls,.xlsx,.csv,.txt,application/pdf,image/*" multiple><small>Maksymalnie 5 plików i 2,5 MB łącznie na wydatek. Pliki są zapisywane z rekordem w bazie Trader OS.</small></label><div id="expenseFilePreview" class="expense-file-preview"></div>' +
+        formActions(editButtonText(record));
+    }
     if (type === "trade") {
       const existing = record ? executionsForIdea(item.id) : [];
       let executionFields = "";
@@ -1211,6 +1295,68 @@
       return '<div class="image-preview"><img src="' + escapeHtml(item.dataUrl) + '" alt="' + escapeHtml(item.name || "Podgląd zdjęcia") + '"><button type="button" aria-label="Usuń zdjęcie" data-action="remove-image" data-index="' + index + '">×</button></div>';
     }).join("");
   }
+  function expenseAttachmentBytes(file) {
+    if (Number.isFinite(Number(file && file.size)) && Number(file.size) > 0) return Number(file.size);
+    const dataUrl = String(file && file.dataUrl || "");
+    const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    return payload ? Math.ceil(payload.length * 0.75) : 0;
+  }
+  function renderPendingExpenseFiles() {
+    const preview = document.getElementById("expenseFilePreview");
+    if (!preview) return;
+    preview.innerHTML = pendingExpenseFiles.map(function (file, index) {
+      const extension = String(file.name || "FILE").split(".").pop().slice(0, 4).toUpperCase();
+      const size = expenseAttachmentBytes(file);
+      const sizeLabel = size < 1024 ? "<1 KB" : size < 1024 * 1024 ? Math.round(size / 1024) + " KB" : (size / (1024 * 1024)).toFixed(1) + " MB";
+      return '<div class="expense-pending-file"><span class="expense-file-icon">' + escapeHtml(extension) + '</span><span class="expense-pending-file-name">' + escapeHtml(file.name || "Załącznik") + '<small>' + sizeLabel + '</small></span><button type="button" class="small-action danger" data-action="remove-expense-file" data-index="' + index + '" aria-label="Usuń załącznik">Usuń</button></div>';
+    }).join("") || '<div class="plain-empty-note">Nie dodano jeszcze żadnych plików.</div>';
+  }
+  function readFileAsDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onerror = function () { reject(new Error("Nie udało się odczytać wybranego pliku.")); };
+      reader.onload = function () { resolve(String(reader.result || "")); };
+      reader.readAsDataURL(file);
+    });
+  }
+  async function addExpenseFiles(files, input) {
+    const picked = Array.from(files || []);
+    if (!picked.length) return;
+    const maxFiles = 5;
+    const maxBytes = Math.floor(2.5 * 1024 * 1024);
+    if (pendingExpenseFiles.length + picked.length > maxFiles) {
+      showToast("Do jednego wydatku można dodać maksymalnie 5 plików.", true);
+      if (input) input.value = "";
+      return;
+    }
+    const mimeByExtension = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv", txt: "text/plain" };
+    const allowedMime = new Set(Object.values(mimeByExtension));
+    let totalBytes = pendingExpenseFiles.reduce(function (sum, file) { return sum + expenseAttachmentBytes(file); }, 0);
+    const added = [];
+    expenseFilesBusy = true;
+    const submitButton = recordForm.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    try {
+      for (const file of picked) {
+        const extension = String(file.name || "").split(".").pop().toLowerCase();
+        const mimeType = file.type || mimeByExtension[extension] || "";
+        if (!allowedMime.has(mimeType)) throw new Error("Dozwolone są pliki PDF, zdjęcia JPG/PNG/WEBP/GIF oraz dokumenty DOC/DOCX/XLS/XLSX/CSV/TXT.");
+        if (!file.size || totalBytes + file.size > maxBytes) throw new Error("Łączny rozmiar załączników nie może przekraczać 2,5 MB.");
+        const dataUrl = await readFileAsDataUrl(file);
+        added.push({ name: file.name, mimeType: mimeType, size: file.size, dataUrl: dataUrl });
+        totalBytes += file.size;
+      }
+      pendingExpenseFiles = pendingExpenseFiles.concat(added);
+      renderPendingExpenseFiles();
+      showToast("Dodano " + added.length + (added.length === 1 ? " plik." : " pliki."));
+    } catch (error) {
+      showToast(error.message || "Nie udało się dodać pliku.", true);
+    } finally {
+      expenseFilesBusy = false;
+      if (submitButton) submitButton.disabled = false;
+      if (input) input.value = "";
+    }
+  }
   function imageAsCompressedData(file) {
     return new Promise(function (resolve, reject) {
       const reader = new FileReader();
@@ -1247,17 +1393,27 @@
     }
   }
   function closeModal() {
+    if (expenseFilesBusy) {
+      showToast("Poczekaj, aż pliki zostaną dodane.", true);
+      return;
+    }
     modalBackdrop.classList.remove("open");
     modalBackdrop.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
     currentRecord = null;
     currentRecordType = null;
     currentRecordParentId = null;
+    currentRecordScope = null;
     pendingImages = [];
+    pendingExpenseFiles = [];
   }
   async function submitRecord(event) {
     event.preventDefault();
     if (!currentRecordType) return;
+    if (currentRecordType === "expense" && expenseFilesBusy) {
+      showToast("Poczekaj, aż pliki zostaną dodane.", true);
+      return;
+    }
     const wasEditing = Boolean(currentRecord);
     const snapshot = snapshotData();
     const formData = new FormData(recordForm);
@@ -1404,6 +1560,42 @@
       labels.forEach(function (label) {
         data.accounts.push({ id: makeId("account"), firmName: firmName, label: label, status: "active", payoutLimit: null, openedAt: openedAt, accountType: "evaluation", evaluationBatchId: batchId, evaluationBatchName: batchName, evaluationPhase: phase, evaluationStageCount: stageCount, evaluationStatus: "in_progress", evaluationTarget: target, evaluationStageStartedAt: openedAt, evaluationHistory: [] });
       });
+    } else if (currentRecordType === "expenseCategory") {
+      const name = value("name");
+      const scope = currentRecordScope;
+      const duplicate = data.expenseCategories.some(function (category) { return category.scope === scope && category.name.trim().toLowerCase() === name.toLowerCase() && (!currentRecord || category.id !== currentRecord.id); });
+      if (!name || !["trading", "personal"].includes(scope) || duplicate) {
+        showToast(duplicate ? "Taka kategoria już istnieje w tej sekcji." : "Wpisz nazwę kategorii.", true);
+        return;
+      }
+      data.expenseCategories.push({ id: makeId("expense-category"), scope: scope, name: name, createdAt: new Date().toISOString() });
+    } else if (currentRecordType === "expense") {
+      const title = value("title");
+      const amount = Number(value("amount"));
+      const date = new Date(value("date"));
+      const categoryId = value("categoryId");
+      const category = data.expenseCategories.find(function (item) { return item.id === categoryId && item.scope === currentRecordScope; });
+      const attachments = pendingExpenseFiles.slice();
+      const attachmentBytes = attachments.reduce(function (sum, file) { return sum + expenseAttachmentBytes(file); }, 0);
+      if (!title || !["trading", "personal"].includes(currentRecordScope) || !Number.isFinite(amount) || amount <= 0 || Number.isNaN(date.getTime()) || !category || attachments.length > 5 || attachmentBytes > Math.floor(2.5 * 1024 * 1024) || attachments.some(function (file) { return !expenseAttachmentUrl(file); })) {
+        showToast("Uzupełnij nazwę, kategorię, kwotę i datę. Sprawdź też załączniki.", true);
+        return;
+      }
+      const expense = {
+        id: currentRecord ? currentRecord.id : makeId("expense"),
+        scope: currentRecordScope,
+        title: title,
+        categoryId: category.id,
+        categoryNameAtExpense: category.name,
+        amount: amount,
+        date: date.toISOString(),
+        vendor: value("vendor"),
+        note: value("note"),
+        attachments: attachments,
+        createdAt: currentRecord ? currentRecord.createdAt || date.toISOString() : new Date().toISOString()
+      };
+      if (currentRecord) data.expenses = data.expenses.map(function (item) { return item.id === currentRecord.id ? expense : item; });
+      else data.expenses.push(expense);
     } else if (currentRecordType === "note" || currentRecordType === "psychology") {
       const recordsKey = currentRecordType === "psychology" ? "psychology" : "notes";
       const date = new Date(value("date"));
@@ -1449,7 +1641,11 @@
   async function deleteRecord(type, id) {
     const record = findRecord(type, id);
     if (!record) return;
-    const label = type === "account" ? "to konto" : type === "trade" ? "tę transakcję i przypisane egzekucje" : type === "execution" ? "tę egzekucję" : type === "psychology" ? "ten wpis" : type === "note" ? "tę notatkę" : "ten payout";
+    if (type === "expenseCategory" && data.expenses.some(function (expense) { return expense.categoryId === id; })) {
+      showToast("Ta kategoria jest używana. Najpierw zmień kategorię albo usuń powiązane wydatki.", true);
+      return;
+    }
+    const label = type === "account" ? "to konto" : type === "trade" ? "tę transakcję i przypisane egzekucje" : type === "execution" ? "tę egzekucję" : type === "psychology" ? "ten wpis" : type === "note" ? "tę notatkę" : type === "expense" ? "ten wydatek i jego załączniki" : type === "expenseCategory" ? "tę kategorię" : "ten payout";
     if (!window.confirm("Usunąć " + label + "? Tej zmiany nie można cofnąć.")) return;
     const snapshot = snapshotData();
     if (type === "account") {
@@ -1464,6 +1660,10 @@
       if (expandedTradeId === id) expandedTradeId = null;
     } else if (type === "note" || type === "psychology") {
       data[type] = data[type].filter(function (item) { return item.id !== id; });
+    } else if (type === "expense") {
+      data.expenses = data.expenses.filter(function (item) { return item.id !== id; });
+    } else if (type === "expenseCategory") {
+      data.expenseCategories = data.expenseCategories.filter(function (item) { return item.id !== id; });
     } else {
       data.payouts = data.payouts.filter(function (item) { return item.id !== id; });
     }
@@ -1570,6 +1770,33 @@
       await finishImport(imported.length, "egzekucji", snapshot);
       return;
     }
+    if (["scope", "title", "category", "amount", "date"].every(function (column) { return columns.includes(column); })) {
+      const newCategories = [];
+      const categoryMap = new Map();
+      function getCategory(scope, name) {
+        const key = scope + "|" + name.toLowerCase();
+        if (categoryMap.has(key)) return categoryMap.get(key);
+        const existing = data.expenseCategories.find(function (item) { return item.scope === scope && item.name.toLowerCase() === name.toLowerCase(); });
+        const category = existing || { id: makeId("expense-category"), scope: scope, name: name, createdAt: new Date().toISOString() };
+        if (!existing) newCategories.push(category);
+        categoryMap.set(key, category);
+        return category;
+      }
+      const imported = rows.map(function (row, index) {
+        const scope = String(row.scope || "").toLowerCase();
+        const title = String(row.title || "").trim();
+        const categoryName = String(row.category || "").trim();
+        const amount = Number(row.amount);
+        const date = parseDateValue(row.date, true);
+        if (!["trading", "personal"].includes(scope) || !title || !categoryName || !Number.isFinite(amount) || amount <= 0) throw new Error("Wiersz " + (index + 2) + " wydatku musi mieć scope, title, category, dodatnią kwotę i datę.");
+        const category = getCategory(scope, categoryName);
+        return { id: makeId("expense"), scope: scope, title: title, categoryId: category.id, categoryNameAtExpense: category.name, amount: amount, date: date, vendor: String(row.vendor || row.propFirm || ""), note: String(row.note || ""), attachments: [], createdAt: date };
+      });
+      data.expenseCategories.push.apply(data.expenseCategories, newCategories);
+      data.expenses.push.apply(data.expenses, imported);
+      await finishImport(imported.length + newCategories.length, "wydatków i kategorii", snapshot);
+      return;
+    }
     if (columns.includes("amount") && columns.includes("firmName")) {
       const imported = rows.map(function (row, index) {
         const amount = Number(row.amount);
@@ -1605,6 +1832,8 @@
       if (keys.includes("pnlPerAccount")) source = { executions: parsed };
       else if (keys.includes("label") && keys.includes("firmName")) source = { accounts: parsed };
       else if (keys.includes("amount") && keys.includes("firmName")) source = { payouts: parsed };
+      else if (keys.includes("scope") && keys.includes("categoryId")) source = { expenses: parsed };
+      else if (keys.includes("scope") && keys.includes("name")) source = { expenseCategories: parsed };
       else throw new Error("Nie rozpoznano struktury pliku JSON.");
     }
     if (!source || typeof source !== "object") throw new Error("Plik JSON musi zawierać obiekt danych.");
@@ -1614,7 +1843,9 @@
     const payoutsIn = Array.isArray(source.payouts) ? source.payouts : [];
     const notesIn = Array.isArray(source.notes) ? source.notes : [];
     const psychologyIn = Array.isArray(source.psychology) ? source.psychology : [];
-    if (!accountsIn.length && !ideasIn.length && !executionsIn.length && !payoutsIn.length && !notesIn.length && !psychologyIn.length) throw new Error("Plik nie zawiera żadnych zapisów.");
+    const expensesIn = Array.isArray(source.expenses) ? source.expenses : [];
+    const expenseCategoriesIn = Array.isArray(source.expenseCategories) ? source.expenseCategories : [];
+    if (!accountsIn.length && !ideasIn.length && !executionsIn.length && !payoutsIn.length && !notesIn.length && !psychologyIn.length && !expensesIn.length && !expenseCategoriesIn.length) throw new Error("Plik nie zawiera żadnych zapisów.");
     const accountIdMap = new Map();
     const evaluationBatchIdMap = new Map();
     const accountRows = accountsIn.map(function (item, index) {
@@ -1688,13 +1919,58 @@
     });
     const noteRows = notesIn.map(function (item) { return { id: makeId("note"), title: String(item.title || ""), body: String(item.body || ""), date: parseDateValue(item.date, false) || new Date().toISOString() }; });
     const psychologyRows = psychologyIn.map(function (item) { return { id: makeId("psychology"), title: String(item.title || ""), body: String(item.body || ""), mood: String(item.mood || ""), date: parseDateValue(item.date, false) || new Date().toISOString() }; });
+    const expenseCategoryIdMap = new Map();
+    const expenseCategoryRows = [];
+    function ensureExpenseCategory(scope, name, oldId) {
+      const cleanName = String(name || "").trim();
+      if (!cleanName || !["trading", "personal"].includes(scope)) throw new Error("Każda kategoria wydatków musi mieć nazwę i poprawną sekcję.");
+      let category = data.expenseCategories.find(function (item) { return item.scope === scope && item.name.trim().toLowerCase() === cleanName.toLowerCase(); }) || expenseCategoryRows.find(function (item) { return item.scope === scope && item.name.trim().toLowerCase() === cleanName.toLowerCase(); });
+      if (!category) {
+        category = { id: makeId("expense-category"), scope: scope, name: cleanName, createdAt: new Date().toISOString() };
+        expenseCategoryRows.push(category);
+      }
+      if (oldId) expenseCategoryIdMap.set(String(oldId), category.id);
+      return category;
+    }
+    expenseCategoriesIn.forEach(function (item, index) {
+      if (!item || typeof item !== "object") throw new Error("Kategoria wydatków " + (index + 1) + " ma nieprawidłowy format.");
+      ensureExpenseCategory(item.scope, item.name, item.id);
+    });
+    const expenseRows = expensesIn.map(function (item, index) {
+      const scope = item && item.scope;
+      const title = String(item && item.title || "").trim();
+      const amount = Number(item && item.amount);
+      const date = parseDateValue(item && item.date, false);
+      if (!item || !["trading", "personal"].includes(scope) || !title || !Number.isFinite(amount) || amount <= 0 || !date) throw new Error("Wydatek " + (index + 1) + " musi mieć sekcję, nazwę, dodatnią kwotę i poprawną datę.");
+      let categoryId = item.categoryId ? expenseCategoryIdMap.get(String(item.categoryId)) : null;
+      let category = categoryId ? expenseCategoryRows.find(function (row) { return row.id === categoryId; }) || data.expenseCategories.find(function (row) { return row.id === categoryId; }) : null;
+      if (!category && item.categoryId) category = data.expenseCategories.find(function (row) { return row.id === item.categoryId && row.scope === scope; }) || null;
+      if (!category) category = ensureExpenseCategory(scope, item.categoryNameAtExpense || item.categoryName, null);
+      if (category.scope !== scope) throw new Error("Wydatek " + (index + 1) + " ma kategorię z innej sekcji.");
+      const inputFiles = Array.isArray(item.attachments) ? item.attachments : [];
+      if (inputFiles.length > 5) throw new Error("Wydatek " + (index + 1) + " zawiera więcej niż 5 załączników.");
+      const attachments = inputFiles.map(function (file) {
+        const dataUrl = String(file && file.dataUrl || "");
+        if (!expenseAttachmentUrl({ dataUrl: dataUrl })) throw new Error("Wydatek " + (index + 1) + " zawiera niedozwolony lub uszkodzony plik.");
+        const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
+        const size = Math.ceil(encoded.length * 0.75);
+        return { name: String(file.name || "Załącznik"), mimeType: dataUrl.slice(5, dataUrl.indexOf(";")), size: size, dataUrl: dataUrl };
+      });
+      const attachmentBytes = attachments.reduce(function (sum, file) { return sum + file.size; }, 0);
+      if (attachmentBytes > Math.floor(2.5 * 1024 * 1024)) throw new Error("Łączny rozmiar załączników do jednego wydatku przekracza 2,5 MB.");
+      return { id: makeId("expense"), scope: scope, title: title, categoryId: category.id, categoryNameAtExpense: category.name, amount: amount, date: date, vendor: String(item.vendor || item.propFirm || ""), note: String(item.note || ""), attachments: attachments, createdAt: parseDateValue(item.createdAt, false) || date };
+    });
+    const expenseImportPayload = JSON.stringify({ upserts: expenseCategoryRows.map(function (record, position) { return { collection: "expenseCategories", record: record, position: position }; }).concat(expenseRows.map(function (record, position) { return { collection: "expenses", record: record, position: position }; })), deletes: [] });
+    if (new Blob([expenseImportPayload]).size > 4 * 1024 * 1024 - 8192) throw new Error("Załączniki w tym pliku są zbyt duże, aby zaimportować je w jednym zapisie. Podziel plik lub usuń część załączników.");
     data.accounts.push.apply(data.accounts, accountRows);
     data.tradeIdeas.push.apply(data.tradeIdeas, ideaRows.concat(newIdeas));
     data.executions.push.apply(data.executions, executionRows);
     data.payouts.push.apply(data.payouts, payoutRows);
     data.notes.push.apply(data.notes, noteRows);
     data.psychology.push.apply(data.psychology, psychologyRows);
-    await finishImport(accountRows.length + ideaRows.length + newIdeas.length + executionRows.length + payoutRows.length + noteRows.length + psychologyRows.length, "zapisów", snapshot);
+    data.expenseCategories.push.apply(data.expenseCategories, expenseCategoryRows);
+    data.expenses.push.apply(data.expenses, expenseRows);
+    await finishImport(accountRows.length + ideaRows.length + newIdeas.length + executionRows.length + payoutRows.length + noteRows.length + psychologyRows.length + expenseRows.length + expenseCategoryRows.length, "zapisów", snapshot);
   }
   async function finishImport(count, label, snapshot) {
     if (!await persistOrRestore(snapshot)) { refreshCurrentPage(); return; }
@@ -1715,11 +1991,23 @@
     showToast("Utworzono kopię JSON z zapisanych danych.");
   }
 
-  function handleAction(action, id) {
+  function handleAction(action, id, scope) {
     if (action === "add-execution") openRecordModal("execution", null, id);
     else if (action === "add-trade") openRecordModal("trade");
     else if (action === "add-account") openRecordModal("account");
     else if (action === "add-payout") openRecordModal("payout");
+    else if (action === "add-expense") {
+      const currentScope = scope || (currentPage === "Trading Expenses" ? "trading" : "personal");
+      if (!data.expenseCategories.some(function (item) { return item.scope === currentScope; })) {
+        showToast("Najpierw dodaj kategorię wydatków w tej sekcji.", true);
+        return;
+      }
+      openRecordModal("expense", null, currentScope);
+    }
+    else if (action === "edit-expense") openRecordModal("expense", id);
+    else if (action === "delete-expense") deleteRecord("expense", id);
+    else if (action === "add-expense-category") openRecordModal("expenseCategory", null, scope || (currentPage === "Trading Expenses" ? "trading" : "personal"));
+    else if (action === "delete-expense-category") deleteRecord("expenseCategory", id);
     else if (action === "edit-trade") openRecordModal("trade", id);
     else if (action === "edit-execution") openRecordModal("execution", id);
     else if (action === "edit-account") openRecordModal("account", id);
@@ -1735,6 +2023,7 @@
     else if (action === "expand-trade") { expandedTradeId = expandedTradeId === id ? null : id; renderModule(currentPage); }
     else if (action === "open-trade") { expandedTradeId = id; navigate("Trade Journal"); }
     else if (action === "remove-image") { pendingImages.splice(Number(id), 1); renderPendingImages(); }
+    else if (action === "remove-expense-file") { pendingExpenseFiles.splice(Number(id), 1); renderPendingExpenseFiles(); }
     else if (action === "edit-note") openRecordModal("note", id);
     else if (action === "delete-note") deleteRecord("note", id);
     else if (action === "add-psychology") openRecordModal("psychology");
@@ -1777,7 +2066,7 @@
     showToast(successMessage);
   }
   async function clearAllData() {
-    if (!window.confirm("Usunąć wszystkie zapisane konta, transakcje, zdjęcia, notatki i payouty? Tej zmiany nie można cofnąć. Zapisz eksport, jeśli chcesz zachować kopię.")) return;
+    if (!window.confirm("Usunąć wszystkie zapisane konta, transakcje, zdjęcia, wydatki, kategorie, faktury, notatki i payouty? Tej zmiany nie można cofnąć. Zapisz eksport, jeśli chcesz zachować kopię.")) return;
     const snapshot = snapshotData();
     data = freshData();
     if (!await persistOrRestore(snapshot)) { refreshCurrentPage(); return; }
@@ -1818,7 +2107,7 @@
     const day = event.target.closest("[data-day]");
     if (day) { selectedCalendarDay = day.dataset.day; renderModule(currentPage); return; }
     const button = event.target.closest("[data-action]");
-    if (button) { handleAction(button.dataset.action, button.dataset.id || button.dataset.index); return; }
+    if (button) { handleAction(button.dataset.action, button.dataset.id || button.dataset.index, button.dataset.scope); return; }
     const range = event.target.closest(".chart-range");
     if (range) {
       const value = range.dataset.range;
@@ -1844,6 +2133,10 @@
     } else if (event.target.id === "recordTypeFilter") {
       const search = document.getElementById("moduleSearch");
       renderSearchResults(search ? search.value : "", event.target.value);
+    } else if (event.target.id === "expenseCategoryFilter") {
+      const scope = currentPage === "Trading Expenses" ? "trading" : "personal";
+      expenseFilterValues[scope] = event.target.value || "all";
+      renderModule(currentPage);
     } else if (event.target.matches("[data-eco-currency]")) {
       const currency = event.target.dataset.ecoCurrency;
       economicCurrencies = event.target.checked ? Array.from(new Set(economicCurrencies.concat(currency))) : economicCurrencies.filter(function (item) { return item !== currency; });
@@ -1859,7 +2152,7 @@
     const nav = event.target.closest("[data-nav]");
     if (nav) { closeModal(); navigate(nav.dataset.nav); return; }
     const button = event.target.closest("[data-action]");
-    if (button) handleAction(button.dataset.action, button.dataset.id || button.dataset.index);
+    if (button) handleAction(button.dataset.action, button.dataset.id || button.dataset.index, button.dataset.scope);
   });
   recordForm.addEventListener("input", function (event) { if (event.target.name === "accountLabels") updateEvaluationCount(); });
   recordForm.addEventListener("change", function (event) {
@@ -1870,6 +2163,7 @@
     }
     if (currentRecordType === "account" && event.target.name === "accountType") toggleEvaluationFields();
     if (currentRecordType === "trade" && event.target.id === "tradeImages") addTradeImages(event.target.files);
+    if (currentRecordType === "expense" && event.target.id === "expenseFiles") addExpenseFiles(event.target.files, event.target);
   });
   document.getElementById("modalClose").addEventListener("click", closeModal);
   modalBackdrop.addEventListener("click", function (event) { if (event.target === modalBackdrop) closeModal(); });
